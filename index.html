@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Planet Crafter Equipment, Chips and Fuses Finder</title>
+<style>
+  body { font-family: -apple-system, Helvetica, Arial, sans-serif; margin: 0; padding: 0 1rem 3rem; background: #0f1115; color: #e6e8ec; }
+  h1 { font-size: 1.3rem; margin: 1rem 0 0.25rem; }
+  .sub { color: #9aa2b1; font-size: 0.85rem; margin-bottom: 1rem; }
+  .controls { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 1rem; position: sticky; top: 0; background: #0f1115; padding: 0.5rem 0; z-index: 5; }
+  input[type="search"], select { background: #1a1d24; color: #e6e8ec; border: 1px solid #333945; border-radius: 6px; padding: 0.4rem 0.6rem; font-size: 0.9rem; }
+  input[type="search"] { flex: 1 1 220px; }
+  table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+  th, td { text-align: left; padding: 0.5rem 0.6rem; border-bottom: 1px solid #262a33; vertical-align: top; }
+  th { cursor: pointer; color: #9aa2b1; font-weight: 600; white-space: nowrap; }
+  th.active { color: #e6e8ec; }
+  td.name { white-space: nowrap; }
+  .section-tag { display: inline-block; font-size: 0.7rem; color: #9aa2b1; }
+  .count { color: #9aa2b1; font-size: 0.8rem; margin-bottom: 0.5rem; }
+  footer { color: #6b7280; font-size: 0.75rem; margin-top: 2rem; }
+  .truncated-note { color: #d2a24c; font-size: 0.75rem; }
+  .none { color: #6b7280; }
+</style>
+</head>
+<body>
+<h1>Planet Crafter Equipment, Chips &amp; Fuses Finder</h1>
+<p class="sub">Unofficial fan tool. Single source; verify in game.</p>
+
+<div class="controls">
+  <input type="search" id="search" placeholder="Search by name, effect or recipe text...">
+  <select id="sectionFilter"><option value="">All sections</option></select>
+  <select id="contentFilter"><option value="">All content</option></select>
+  <select id="worldFilter"><option value="">All worlds</option></select>
+</div>
+
+<div class="count" id="count"></div>
+
+<table id="tbl">
+  <thead>
+    <tr>
+      <th data-key="name" class="active">Name</th>
+      <th data-key="section">Section</th>
+      <th data-key="content">Content</th>
+      <th data-key="effect">Effect</th>
+      <th data-key="howToUnlock">How to Unlock / Get</th>
+      <th data-key="recipe">Recipe</th>
+    </tr>
+  </thead>
+  <tbody id="tbody"></tbody>
+</table>
+
+<footer>
+  Source: <span id="srcUrl"></span> (fetched <span id="fetchDate"></span>). Single source; verify in game.
+</footer>
+
+<script src="data.js"></script>
+<script>
+(function () {
+  const rows = PC_EQUIPMENT_DATA;
+  const meta = PC_EQUIPMENT_META;
+
+  document.getElementById('srcUrl').textContent = meta.source;
+  document.getElementById('fetchDate').textContent = meta.fetchDate;
+
+  const sectionFilter = document.getElementById('sectionFilter');
+  const contentFilter = document.getElementById('contentFilter');
+  const worldFilter = document.getElementById('worldFilter');
+  const searchBox = document.getElementById('search');
+  const tbody = document.getElementById('tbody');
+  const countEl = document.getElementById('count');
+
+  function uniqueSorted(key) {
+    const set = new Set();
+    rows.forEach(r => { if (r[key]) set.add(r[key]); });
+    return Array.from(set).sort();
+  }
+
+  uniqueSorted('section').forEach(s => {
+    const o = document.createElement('option');
+    o.value = s; o.textContent = s;
+    sectionFilter.appendChild(o);
+  });
+  uniqueSorted('content').forEach(c => {
+    const o = document.createElement('option');
+    o.value = c; o.textContent = c;
+    contentFilter.appendChild(o);
+  });
+  // worlds field is free text ("All worlds", "Prime and Humble (larva zones)") so filter by
+  // distinct simple tokens found across all rows rather than the raw string.
+  const worldTokens = new Set();
+  rows.forEach(r => {
+    if (!r.worlds) return;
+    r.worlds.split(';').forEach(part => worldTokens.add(part.trim()));
+  });
+  Array.from(worldTokens).sort().forEach(w => {
+    const o = document.createElement('option');
+    o.value = w; o.textContent = w;
+    worldFilter.appendChild(o);
+  });
+
+  let sortKey = 'name';
+  let sortDir = 1;
+
+  function matches(r, q) {
+    if (!q) return true;
+    q = q.toLowerCase();
+    return (r.name && r.name.toLowerCase().includes(q)) ||
+           (r.effect && r.effect.toLowerCase().includes(q)) ||
+           (r.recipe && r.recipe.toLowerCase().includes(q)) ||
+           (r.howToUnlock && r.howToUnlock.toLowerCase().includes(q));
+  }
+
+  function render() {
+    const q = searchBox.value.trim();
+    const sec = sectionFilter.value;
+    const content = contentFilter.value;
+    const world = worldFilter.value;
+
+    let filtered = rows.filter(r =>
+      matches(r, q) &&
+      (!sec || r.section === sec) &&
+      (!content || r.content === content) &&
+      (!world || (r.worlds && r.worlds.includes(world)))
+    );
+
+    filtered.sort((a, b) => {
+      let av = a[sortKey];
+      let bv = b[sortKey];
+      if (av == null && bv == null) return 0;
+      if (av == null) return 1;
+      if (bv == null) return -1;
+      if (typeof av === 'number' && typeof bv === 'number') return (av - bv) * sortDir;
+      return String(av).localeCompare(String(bv)) * sortDir;
+    });
+
+    countEl.textContent = filtered.length + ' of ' + rows.length + ' rows';
+
+    tbody.innerHTML = '';
+    filtered.forEach(r => {
+      const tr = document.createElement('tr');
+      const unlockNote = r.howToUnlockTruncated ? ' <span class="truncated-note">(truncated by source, "Read more")</span>' : '';
+      const recipeNote = r.recipeTruncated ? ' <span class="truncated-note">(truncated by source, "Read more")</span>' : '';
+      tr.innerHTML =
+        '<td class="name">' + escapeHtml(r.name) + '</td>' +
+        '<td><span class="section-tag">' + escapeHtml(r.section) + '</span></td>' +
+        '<td>' + escapeHtml(r.content || '') + '</td>' +
+        '<td>' + escapeHtml(r.effect || '') + '</td>' +
+        '<td>' + (r.howToUnlock ? escapeHtml(r.howToUnlock) : '<span class="none">none listed</span>') + unlockNote + '</td>' +
+        '<td>' + (r.recipe ? escapeHtml(r.recipe) : '<span class="none">none listed</span>') + recipeNote + '</td>';
+      tbody.appendChild(tr);
+    });
+  }
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, c => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    }[c]));
+  }
+
+  document.querySelectorAll('th[data-key]').forEach(th => {
+    th.addEventListener('click', () => {
+      const key = th.getAttribute('data-key');
+      if (sortKey === key) {
+        sortDir *= -1;
+      } else {
+        sortKey = key;
+        sortDir = 1;
+      }
+      document.querySelectorAll('th').forEach(h => h.classList.remove('active'));
+      th.classList.add('active');
+      render();
+    });
+  });
+
+  searchBox.addEventListener('input', render);
+  sectionFilter.addEventListener('change', render);
+  contentFilter.addEventListener('change', render);
+  worldFilter.addEventListener('change', render);
+
+  render();
+
+  window.PC_EQUIPMENT_RENDER_FOR_TEST = render;
+})();
+</script>
+</body>
+</html>
